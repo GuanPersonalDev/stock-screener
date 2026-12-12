@@ -5,6 +5,7 @@
 最後用 Streamlit 做成網頁面板。
 
 > **M1（v0.1）**：資料表、爬蟲、每日批次／補抓、資料品質檢查已完成。  
+> **M2（v0.2）**：視窗函數、選股 VIEW／預存程序、索引調校、Streamlit 選股／個股頁已完成。  
 > 學習計畫見 [docs/learning-map.md](docs/learning-map.md)。
 
 ## 架構
@@ -106,6 +107,35 @@ erDiagram
 | 009828 | 2026-11-24 | 6.28 | 8.05 | 28.18 |
 
 `0053` 這類極端值值得人工複核（可能是來源欄位錯位或特殊事件），正是品質查詢要抓出來的訊號。
+
+## M2 選股面板與索引調校（v0.2）
+
+選股／個股頁（Issue #12）：`uv run streamlit run app/Home.py`  
+探測腳本：[sql/queries/index_tuning_probes.sql](sql/queries/index_tuning_probes.sql)  
+索引 DDL：[sql/ddl/009_indexes_m2.sql](sql/ddl/009_indexes_m2.sql)  
+量測細節：[notes/day11.md](notes/day11.md)
+
+### 索引調校（`SET STATISTICS IO` + 實際執行計畫）
+
+樣本：`daily_prices` 30,673 列。探測：`WHERE trade_date = 2026-12-11`。
+
+| 查詢 | 加索引前 | 加索引後 |
+|---|---|---|
+| 當日行情（P1） | Clustered **Index Scan**，logical reads **402** | **Index Seek**（`IX_daily_prices_trade_date`），**15** |
+| 當日估值（P3） | Clustered Index Scan，**203** | Index Seek，**8** |
+| 12 月日期範圍（SARGable） | Clustered Index Scan，**402** | Index Seek，**111** |
+| `YEAR`/`MONTH`（非 SARGable） | Clustered Index Scan，**402** | Index **Scan**（同一 NCI），**266** |
+| 依 `stock_id`（PK 領先鍵） | Clustered Index Seek，**3** | 不變 Seek，**3** |
+
+PK 是 `(stock_id, trade_date)`，純日期條件本來只能掃叢集；加上以 `trade_date` 領先並 `INCLUDE` 常用欄位的非叢集索引後，當日／日期範圍查詢改為 Seek，讀頁數下降一個數量級。
+
+**SARGable**：不要對索引欄位套 `YEAR()`／`MONTH()`；改寫成日期範圍才能 Seek。正式查詢與程序沒有此反模式；探測檔 P4 刻意對照。
+
+### 選股頁操作摘要
+
+1. 側欄開啟 **選股**，可選本益比上限、殖利率下限、站上 MA20、平均量
+2. 呼叫 `usp_screen_stocks`（`OPTION (RECOMPILE)` 避免 parameter sniffing）
+3. **個股**頁讀 `vw_stock_ohlc` 畫 K 線與 MA5／MA20
 
 ## 目錄
 
