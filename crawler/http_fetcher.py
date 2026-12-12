@@ -6,9 +6,19 @@ from pathlib import Path
 import requests
 
 
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_DEFAULT_CACHE_DIR = _REPO_ROOT / "data" / "raw"
+
+
 class HttpFetcher:
-    def __init__(self, cache_dir: Path = Path("data/raw"), min_interval: float = 3.0, max_retries: int = 3):
-        self._cache_dir = cache_dir
+    def __init__(
+        self,
+        cache_dir: Path | None = None,
+        min_interval: float = 3.0,
+        max_retries: int = 3,
+    ):
+        # 預設以專案根目錄為準，launchd 從其他 cwd 啟動時仍找得到 raw 快取
+        self._cache_dir = cache_dir if cache_dir is not None else _DEFAULT_CACHE_DIR
         self._min_interval = min_interval
         self._max_retries = max_retries
         self._session = requests.Session()

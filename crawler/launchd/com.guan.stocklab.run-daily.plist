@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  安裝（把 WorkingDirectory / ProgramArguments 改成你的實際路徑）：
+    cp crawler/launchd/com.guan.stocklab.run-daily.plist ~/Library/LaunchAgents/
+    # 編輯 plist 內的專案路徑後：
+    launchctl load ~/Library/LaunchAgents/com.guan.stocklab.run-daily.plist
+
+  立刻試跑一次：
+    launchctl start com.guan.stocklab.run-daily
+
+  卸載：
+    launchctl unload ~/Library/LaunchAgents/com.guan.stocklab.run-daily.plist
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.guan.stocklab.run-daily</string>
+	<key>WorkingDirectory</key>
+	<string>/Users/wuguancheng/Documents/PersonalDev/sql-stock-screener</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/wuguancheng/Documents/PersonalDev/sql-stock-screener/.venv/bin/python</string>
+		<string>-m</string>
+		<string>crawler.run_daily</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>18</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/Users/wuguancheng/Documents/PersonalDev/sql-stock-screener/data/logs/run_daily.out.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/wuguancheng/Documents/PersonalDev/sql-stock-screener/data/logs/run_daily.err.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/usr/local/bin:/usr/bin:/bin</string>
+	</dict>
+</dict>
+</plist>

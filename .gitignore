@@ -8,4 +8,5 @@ htmlcov/
 dist/
 *.egg-info/
 data/raw/
+data/logs/
 .DS_Store
