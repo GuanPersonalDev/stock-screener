@@ -36,6 +36,13 @@ def test_read_cache_missing_returns_none(fetcher):
     assert fetcher.read_cache("daily_quotes", date(2026, 10, 29)) is None
 
 
+def test_default_cache_dir_is_under_repo_root():
+    fetcher = HttpFetcher(min_interval=0)
+    assert fetcher._cache_dir.is_absolute()
+    assert fetcher._cache_dir.name == "raw"
+    assert fetcher._cache_dir.parent.name == "data"
+
+
 def test_get_json_retries_until_json(fetcher, monkeypatch):
     responses = [requests.ConnectionError(), FakeResponse(not_json=True), FakeResponse({"stat": "OK"})]
 
