@@ -147,6 +147,28 @@ def test_ma_null_when_history_short(conn, run, apply_view):
     assert rows[0][4] == Decimal("100.00")
 
 
+def test_ma_windows_isolated_per_stock(conn, run, apply_view):
+    """PARTITION BY stock_id：A 股票的均線不應被 B 股票的收盤拉動。"""
+    a, b = "ZZTESTP1", "ZZTESTP2"
+    _insert_stock(conn, a)
+    _insert_stock(conn, b)
+    for i in range(5):
+        _insert_ohlc(conn, a, BASE + timedelta(days=i), Decimal("100"))
+        _insert_ohlc(conn, b, BASE + timedelta(days=i), Decimal("900"))
+
+    a_rows = run(
+        "SELECT ma_5 FROM dbo.vw_stock_ohlc WHERE stock_id = %s ORDER BY trade_date",
+        (a,),
+    )
+    b_rows = run(
+        "SELECT ma_5 FROM dbo.vw_stock_ohlc WHERE stock_id = %s ORDER BY trade_date",
+        (b,),
+    )
+    # 滿窗那天各自等於自己的收盤均值，彼此不互相汙染
+    assert a_rows[-1][0] == Decimal("100.00")
+    assert b_rows[-1][0] == Decimal("900.00")
+
+
 def test_ma5_ma20_match_hand_calc_on_full_window(conn, run, apply_view):
     sid = "ZZTESTO2"
     _insert_stock(conn, sid)

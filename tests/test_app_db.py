@@ -98,3 +98,37 @@ def test_query_empty_result_has_columns():
 
     assert list(result.columns) == ["stock_id", "ma_5"]
     assert result.empty
+
+
+@pytest.mark.parametrize(
+    "bad_name",
+    ["usp_screen_stocks; DROP TABLE stocks", "dbo.usp_x", "usp x", "usp-screen"],
+)
+def test_execute_procedure_rejects_illegal_name(bad_name):
+    """程序名只允許英數與底線，阻擋夾帶 SQL／跨 schema。"""
+    from app import db
+
+    # 連線不應被建立就先被擋下
+    with patch.object(db, "_connect", side_effect=AssertionError("不該連線")):
+        with pytest.raises(ValueError):
+            db.execute_procedure(bad_name, {"max_pe": 15})
+
+
+def test_execute_procedure_empty_params_has_no_trailing_space():
+    """無參數時 EXEC 不留尾端空白。"""
+    from app import db
+
+    cursor = MagicMock()
+    cursor.description = (("ok",),)
+    cursor.fetchall.return_value = [(1,)]
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cursor
+    conn.cursor.return_value.__exit__.return_value = False
+
+    with patch.object(db, "_connect", return_value=conn):
+        db.execute_procedure("usp_take_nav_snapshot", {})
+
+    sql, params = cursor.execute.call_args[0]
+    assert sql == "EXEC dbo.usp_take_nav_snapshot"
+    assert params == ()
+    conn.close.assert_called_once()
