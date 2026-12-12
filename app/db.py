@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -10,9 +11,11 @@ from dotenv import load_dotenv
 
 __all__ = ["query", "execute_procedure"]
 
+_ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
+
 
 def _connect() -> pymssql.Connection:
-    load_dotenv()
+    load_dotenv(_ENV_PATH)
     return pymssql.connect(
         server=os.environ["MSSQL_HOST"],
         port=os.environ["MSSQL_PORT"],

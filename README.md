@@ -129,3 +129,9 @@ erDiagram
 uv run python -m crawler.run_daily
 uv run python -m crawler.run_backfill --start 2026-11-12 --end 2026-12-12
 ```
+
+選股面板（需已套用 `sql/ddl/008_vw_stock_ohlc.sql` 與 `usp_screen_stocks`）：
+
+```bash
+uv run streamlit run app/Home.py
+```
