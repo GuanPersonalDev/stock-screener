@@ -223,8 +223,8 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 **實作**：`sql/procedures/usp_screen_stocks.sql`，條件含本益比、殖利率、站上 20 日均線、平均成交量
 
 **驗收**
-- [ ] `EXEC usp_screen_stocks @max_pe = 15, @min_yield = 4;` 結果正確
-- [ ] 所有參數傳 NULL 時回傳全部股票
+- [x] `EXEC usp_screen_stocks @max_pe = 15, @min_yield = 4;` 結果正確
+- [x] 所有參數傳 NULL 時回傳全部股票
 
 完成後 Claude 開始做 #12（選股頁、個股頁）。
 
@@ -389,7 +389,7 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 | 7 | #7 | 2026-12-12 | M1 → v0.1 |
 | 8 | #8 | 2026-12-12 | 視窗函數：LAG／ROW_NUMBER／排名 |
 | 9 | #9 | 2026-12-12 | vw_stock_latest_metrics：均線／高低／估值 |
-| 10 | #10 | | |
+| 10 | #10 | 2026-12-12 | usp_screen_stocks：可選篩選 + OPTION (RECOMPILE) |
 | 11 | #11 | | |
 | 12 | #13 | | |
 | 13 | #14 | | |
