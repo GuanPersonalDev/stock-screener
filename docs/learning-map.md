@@ -242,7 +242,7 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 **M2 收尾**：README 加選股面板截圖與索引調校數據，打 tag `v0.2`。
 
 **驗收**
-- [ ] 至少一個查詢從 Scan 變成 Seek，並能解釋原因
+- [x] 至少一個查詢從 Scan 變成 Seek，並能解釋原因（`notes/day11.md`：P1／P3）
 
 ---
 
@@ -390,7 +390,7 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 | 8 | #8 | 2026-12-12 | 視窗函數：LAG／ROW_NUMBER／排名 |
 | 9 | #9 | 2026-12-12 | vw_stock_latest_metrics：均線／高低／估值 |
 | 10 | #10 | 2026-12-12 | usp_screen_stocks：可選篩選 + OPTION (RECOMPILE) |
-| 11 | #11 | | |
+| 11 | #11 | 2026-12-12 | M2 → v0.2；IX(trade_date) Scan→Seek |
 | 12 | #13 | | |
 | 13 | #14 | | |
 | 14 | #15 | | |
