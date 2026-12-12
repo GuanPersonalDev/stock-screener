@@ -42,6 +42,5 @@ launchctl kickstart -k gui/$(id -u)/com.guan.stocklab.run-daily
 - [x] 非交易日 `etl_log` 為 `SKIPPED`（單元測試）
 - [x] 重跑同一天靠 MERGE 冪等（沿用 Day 5 repository）
 - [x] 補抓跳過已完成日、可重試 FAILED（單元測試）
-- [x] launchd 已 `bootstrap` + `kickstart`（`runs = 1`）；log 在 `data/logs/`（當下 Docker 未開，連線失敗屬預期）
-- [ ] 補抓最近 1 個月：需先 `docker compose up -d`，再執行
-  `uv run python -m crawler.run_backfill --start $(date -v-1m +%F) --end $(date +%F)`
+- [x] launchd 已 `bootstrap` + `kickstart`（`runs = 1`）；log 在 `data/logs/`
+- [x] 補抓 2026-11-12～2026-12-12：`crawl_status` 22×SUCCESS、9×NO_DATA；`daily_prices` 30,673 列／22 交易日；同日重跑仍冪等
