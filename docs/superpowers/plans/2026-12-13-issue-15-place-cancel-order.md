@@ -83,4 +83,4 @@ Run: `pytest tests/test_usp_place_cancel_order.py -v`
 ## Task 4: Notes + learning map + PR
 
 - [x] **Step 7: Write `notes/day14.md`; tick Day 14 in `docs/learning-map.md`**
-- [ ] **Step 8: Commit, push, open PR closing #15**
+- [x] **Step 8: Commit, push, open PR closing #15** — https://github.com/GuanPersonalDev/stock-screener/pull/34
