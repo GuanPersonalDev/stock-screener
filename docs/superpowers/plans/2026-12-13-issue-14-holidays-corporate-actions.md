@@ -42,4 +42,4 @@
 ## Task 3: run_daily + docs + PR
 
 - [x] Daily batch also upserts year calendar + CA window around `trade_date`
-- [ ] notes/day13, learning-map; PR closes #14
+- [x] notes/day13, learning-map; PR closes #14
