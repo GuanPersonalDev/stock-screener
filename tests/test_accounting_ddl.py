@@ -259,3 +259,120 @@ def test_cash_ledger_entry_type_check_rejects_illegal_value(conn):
             (account_id,),
         )
     conn.commit()
+
+
+def _seed_account_and_stock(conn, account_name: str) -> int:
+    """建立 ZZTEST 帳戶與測試股，回傳 account_id。"""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.account (account_name, initial_cash)
+            OUTPUT INSERTED.account_id
+            VALUES (%s, 1000000)
+            """,
+            (account_name,),
+        )
+        account_id = cur.fetchone()[0]
+        cur.execute(
+            """
+            IF NOT EXISTS (SELECT 1 FROM dbo.stocks WHERE stock_id = N'ZZT01')
+            INSERT INTO dbo.stocks (
+                stock_id, stock_name, industry, market, security_type, listing_status
+            ) VALUES (N'ZZT01', N'測試股', N'測試', N'TWSE', N'STOCK', N'LISTED')
+            """
+        )
+    conn.commit()
+    return account_id
+
+
+def test_trades_shares_must_be_whole_lots(conn):
+    """CK_trades_shares：張數須為正且為 1000 股整數倍（台股整股規則）。"""
+    account_id = _seed_account_and_stock(conn, "ZZTEST-trades")
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.orders (
+                account_id, stock_id, side, lots, status, placed_on, valid_for_date
+            )
+            OUTPUT INSERTED.order_id
+            VALUES (%s, N'ZZT01', N'BUY', 1, N'FILLED', '2026-12-11', '2026-12-12')
+            """,
+            (account_id,),
+        )
+        order_id = cur.fetchone()[0]
+    conn.commit()
+
+    # 非整股（1500 股）應被 CHECK 擋下
+    with pytest.raises(pymssql.Error):
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO dbo.trades (
+                    order_id, account_id, stock_id, side, trade_date,
+                    shares, price, proceeds, commission
+                ) VALUES (%s, %s, N'ZZT01', N'BUY', '2026-12-12', 1500, 10, 15000, 20)
+                """,
+                (order_id, account_id),
+            )
+        conn.commit()
+    conn.rollback()
+
+    # 整股（1000 股）可成功寫入
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.trades (
+                order_id, account_id, stock_id, side, trade_date,
+                shares, price, proceeds, commission
+            ) VALUES (%s, %s, N'ZZT01', N'BUY', '2026-12-12', 1000, 10, 10000, 20)
+            """,
+            (order_id, account_id),
+        )
+    conn.commit()
+
+
+def test_cash_ledger_reversal_offsets_to_zero(conn):
+    """只新增的帳：記錯用沖正列（reverses_ledger_id + 反向 amount）抵銷，淨額歸零。"""
+    account_id = _seed_account_and_stock(conn, "ZZTEST-reversal")
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.cash_ledger (account_id, entry_type, amount, entry_date, memo)
+            OUTPUT INSERTED.ledger_id
+            VALUES (%s, N'RESERVE', 1000, '2026-12-12', N'original reserve')
+            """,
+            (account_id,),
+        )
+        original_id = cur.fetchone()[0]
+    conn.commit()
+
+    # 沖正列：反向金額，透過 reverses_ledger_id 指向原列（自參考 FK）
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.cash_ledger (
+                account_id, entry_type, amount, entry_date, reverses_ledger_id, memo
+            ) VALUES (%s, N'RESERVE', -1000, '2026-12-12', %s, N'reversing entry')
+            """,
+            (account_id, original_id),
+        )
+    conn.commit()
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT SUM(amount) FROM dbo.cash_ledger WHERE account_id = %s",
+            (account_id,),
+        )
+        net = cur.fetchone()[0]
+    assert float(net) == 0.0
+
+
+def test_ddl_reapply_is_idempotent(conn):
+    """換機器可從頭重建：IF OBJECT_ID … IS NULL 與 MERGE seed 重跑不報錯、不重複。"""
+    # conn fixture 已套用一次，這裡再套用一次應無例外
+    _apply_ddl(conn)
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM dbo.tax_rates")
+        assert cur.fetchone()[0] == 3  # seed 不因重跑而重複
