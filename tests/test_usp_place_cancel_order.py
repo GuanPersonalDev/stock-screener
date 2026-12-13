@@ -400,3 +400,151 @@ def test_place_order_rejects_day_trade_sell(conn, account_id):
     assert result.get("ok") in (0, False)
     reason = str(result.get("reject_reason") or "")
     assert "當沖" in reason or "可賣" in reason
+
+
+def test_place_order_rejects_invalid_side(conn, account_id):
+    result = _exec_proc(
+        conn,
+        "EXEC dbo.usp_place_order @stock_id=%s, @side=%s, @lots=%s",
+        (STOCK_ID, "HOLD", 1),
+    )
+    assert result.get("ok") in (0, False)
+    assert result.get("order_id") is None
+    assert "BUY" in str(result.get("reject_reason") or "")
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) FROM dbo.orders WHERE account_id = %s",
+            (account_id,),
+        )
+        assert cur.fetchone()[0] == 0
+
+
+def test_place_order_rejects_unknown_stock(conn, account_id):
+    result = _exec_proc(
+        conn,
+        "EXEC dbo.usp_place_order @stock_id=%s, @side=%s, @lots=%s",
+        ("NOPE9", "BUY", 1),
+    )
+    assert result.get("ok") in (0, False)
+    assert result.get("order_id") is None
+    assert "不存在" in str(result.get("reject_reason") or "")
+
+
+def test_place_buy_order_success_reserves_exact_amount(conn, account_id):
+    before = _available(conn, account_id)
+    result = _exec_proc(
+        conn,
+        "EXEC dbo.usp_place_order @stock_id=%s, @side=%s, @lots=%s",
+        (STOCK_ID, "BUY", 1),
+    )
+    assert result.get("ok") in (1, True)
+    order_id = result["order_id"]
+
+    # close(100) * 1.1 * 1000 = 110000 名目；手續費 floor(110000*0.001425)=156
+    expected_reserve = Decimal("110156.00")
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT status, reserve_amount, lots, valid_for_date, placed_on "
+            "FROM dbo.orders WHERE order_id = %s",
+            (order_id,),
+        )
+        status, reserve_amount, lots, valid_for_date, placed_on = cur.fetchone()
+        assert status == "PENDING"
+        assert Decimal(str(reserve_amount)) == expected_reserve
+        assert lots == 1
+        # 委託掛在下一交易日，不是下單當日
+        assert valid_for_date > placed_on
+
+        cur.execute(
+            "SELECT entry_type, amount FROM dbo.cash_ledger "
+            "WHERE related_order_id = %s",
+            (order_id,),
+        )
+        rows = cur.fetchall()
+        assert len(rows) == 1
+        assert rows[0][0] == "RESERVE"
+        assert Decimal(str(rows[0][1])) == expected_reserve
+
+    after = _available(conn, account_id)
+    assert before - after == expected_reserve
+
+
+def test_place_sell_order_success_when_holding(conn, account_id):
+    # 開盤前即持有 1000 股，今日未買進 → 可賣 1000，非當沖
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.positions (
+                account_id, stock_id, shares, total_cost, avg_cost
+            ) VALUES (%s, %s, 1000, 90000, 90)
+            """,
+            (account_id, STOCK_ID),
+        )
+    conn.commit()
+
+    result = _exec_proc(
+        conn,
+        "EXEC dbo.usp_place_order @stock_id=%s, @side=%s, @lots=%s",
+        (STOCK_ID, "SELL", 1),
+    )
+    assert result.get("ok") in (1, True)
+    order_id = result["order_id"]
+
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT status, side, reserve_amount FROM dbo.orders WHERE order_id = %s",
+            (order_id,),
+        )
+        status, side, reserve_amount = cur.fetchone()
+        assert status == "PENDING"
+        assert side == "SELL"
+        assert reserve_amount is None
+        # 賣單不圈存
+        cur.execute(
+            "SELECT COUNT(*) FROM dbo.cash_ledger WHERE related_order_id = %s",
+            (order_id,),
+        )
+        assert cur.fetchone()[0] == 0
+
+
+def test_cancel_rejects_unknown_order(conn, account_id):
+    result = _exec_proc(
+        conn,
+        "EXEC dbo.usp_cancel_order @order_id=%s",
+        (987654321,),
+    )
+    assert result.get("ok") in (0, False)
+    assert "不存在" in str(result.get("reject_reason") or "")
+
+
+def test_cancel_twice_does_not_double_release(conn, account_id):
+    before = _available(conn, account_id)
+    placed = _exec_proc(
+        conn,
+        "EXEC dbo.usp_place_order @stock_id=%s, @side=%s, @lots=%s",
+        (STOCK_ID, "BUY", 1),
+    )
+    order_id = placed["order_id"]
+
+    first = _exec_proc(
+        conn, "EXEC dbo.usp_cancel_order @order_id=%s", (order_id,)
+    )
+    assert first.get("ok") in (1, True)
+
+    second = _exec_proc(
+        conn, "EXEC dbo.usp_cancel_order @order_id=%s", (order_id,)
+    )
+    assert second.get("ok") in (0, False)
+    assert "PENDING" in str(second.get("reject_reason") or "")
+
+    # 只釋放一次，可用額度剛好回到原點
+    assert _available(conn, account_id) == before
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT COUNT(*) FROM dbo.cash_ledger "
+            "WHERE related_order_id = %s AND entry_type = N'RESERVE_RELEASE'",
+            (order_id,),
+        )
+        assert cur.fetchone()[0] == 1
