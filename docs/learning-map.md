@@ -270,7 +270,7 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 2. 寫入 `trading_calendar` 與 `corporate_actions`，接進每日批次
 
 **驗收**
-- [ ] 能用 `trading_calendar` 查出任一天的「下兩個交易日」
+- [x] 能用 `trading_calendar` 查出任一天的「下兩個交易日」
 
 ### Day 14｜下單與圈存 — #15
 

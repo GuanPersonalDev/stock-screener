@@ -34,3 +34,5 @@ def test_default_config_has_crawler_datasets():
     config = CrawlerConfig()
     assert config.url("daily_quotes").endswith("/MI_INDEX")
     assert config.url("daily_valuations").endswith("/BWIBBU_d")
+    assert config.url("holidays").endswith("/holidaySchedule")
+    assert config.url("corporate_actions").endswith("/TWT48U")

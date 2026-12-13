@@ -118,3 +118,101 @@ def test_mismatched_date_raises(fetcher, monkeypatch):
 
     with pytest.raises(ValueError):
         TwseClient(fetcher=fetcher).fetch_daily_valuations(TRADE_DATE)
+
+
+HOLIDAYS_PAYLOAD = {
+    "stat": "ok",
+    "date": "20260101",
+    "fields": ["日期", "名稱", "說明"],
+    "data": [
+        ["2026-01-01", "中華民國開國紀念日", "依規定放假1日。"],
+        ["2026-01-02", "國曆新年開始交易日", "國曆新年開始交易。"],
+        ["2026-02-12", "市場無交易，僅辦理結算交割作業", ""],
+        ["2026-02-11", "農曆春節前最後交易日", "農曆春節前最後交易。"],
+    ],
+}
+
+CORPORATE_ACTIONS_PAYLOAD = {
+    "stat": "OK",
+    "title": "除權除息預告表",
+    "fields": [
+        "除權除息日期", "股票代號", "名稱", "除權息", "無償配股率",
+        "現金增資配股率", "現金增資認購價", "現金股利", "詳細資料",
+    ],
+    "data": [
+        [
+            "115年12月14日", "00401A", "主動摩根台灣鑫收", "息", "0.00000000",
+            "0.00000000", "0.00000000", "0.13300000", "00401A,20261214",
+        ],
+        [
+            "115年12月11日", "2236", "百達-KY", "權息", "0.02416742",
+            "0.00000000", "0.00000000", "0.38667800", "2236,20261211",
+        ],
+        [
+            "115年12月16日", "00404A", "主動聯博動能50", "息", "0.00000000",
+            "0.00000000", "0.00000000",
+            "<p style= text-align:center;>待公告實際收益分配金額</p>",
+            "00404A,20261216",
+        ],
+        [
+            "115年10月01日", "2330", "台積電", "息", "0.00000000",
+            "0.00000000", "0.00000000", "5.00000000", "2330,20261001",
+        ],
+    ],
+}
+
+
+def test_fetch_holidays_builds_full_year_calendar(fetcher, monkeypatch):
+    calls = stub_get_json(monkeypatch, fetcher, HOLIDAYS_PAYLOAD)
+
+    rows = TwseClient(fetcher=fetcher).fetch_holidays(2026)
+
+    by_date = {r["cal_date"]: r["is_trading_day"] for r in rows}
+    assert len(rows) == 365
+    assert by_date[date(2026, 1, 1)] is False  # 放假
+    assert by_date[date(2026, 1, 2)] is True  # 開始交易日
+    assert by_date[date(2026, 2, 12)] is False  # 無交易
+    assert by_date[date(2026, 2, 11)] is True  # 最後交易日
+    assert by_date[date(2026, 1, 3)] is False  # 週六
+    assert by_date[date(2026, 1, 5)] is True  # 週一且非休市
+    url, params = calls[0]
+    assert url.endswith("/holidaySchedule")
+    assert params == {"date": "2026", "response": "json"}
+
+
+def test_fetch_corporate_actions_parses_and_filters_range(fetcher, monkeypatch):
+    stub_get_json(monkeypatch, fetcher, CORPORATE_ACTIONS_PAYLOAD)
+
+    rows = TwseClient(fetcher=fetcher).fetch_corporate_actions(
+        date(2026, 12, 1), date(2026, 12, 31)
+    )
+
+    assert rows == [
+        {
+            "stock_id": "00401A",
+            "stock_name": "主動摩根台灣鑫收",
+            "ex_date": date(2026, 12, 14),
+            "cash_dividend": Decimal("0.13300000"),
+            "stock_dividend_ratio": None,
+            "pay_date": None,
+        },
+        {
+            "stock_id": "2236",
+            "stock_name": "百達-KY",
+            "ex_date": date(2026, 12, 11),
+            "cash_dividend": Decimal("0.38667800"),
+            "stock_dividend_ratio": Decimal("0.02416742"),
+            "pay_date": None,
+        },
+    ]
+
+
+def test_fetch_corporate_actions_skips_pending_announcement(fetcher, monkeypatch):
+    stub_get_json(monkeypatch, fetcher, CORPORATE_ACTIONS_PAYLOAD)
+
+    rows = TwseClient(fetcher=fetcher).fetch_corporate_actions(
+        date(2026, 12, 1), date(2026, 12, 31)
+    )
+
+    assert all(r["stock_id"] != "00404A" for r in rows)
+    assert all(r["stock_id"] != "2330" for r in rows)  # 10 月不在區間

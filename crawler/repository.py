@@ -8,11 +8,13 @@ from dotenv import load_dotenv
 
 from crawler.database_define import (
     Col,
+    CorporateActions,
     CrawlStatusTable,
     DailyPrices,
     DailyValuations,
     EtlLog,
     Stocks,
+    TradingCalendar,
 )
 
 CREATE_STAGING_SQL = """
@@ -75,6 +77,33 @@ WHEN NOT MATCHED BY TARGET
     THEN INSERT (dataset, trade_date, status) VALUES (s.dataset, s.trade_date, s.status);
 """
 
+MERGE_CALENDAR_SQL = """
+MERGE dbo.trading_calendar AS t
+USING #staging AS s
+    ON t.cal_date = s.cal_date
+WHEN MATCHED AND t.is_trading_day <> s.is_trading_day
+    THEN UPDATE SET is_trading_day = s.is_trading_day
+WHEN NOT MATCHED BY TARGET
+    THEN INSERT (cal_date, is_trading_day)
+         VALUES (s.cal_date, s.is_trading_day);
+"""
+
+MERGE_CORPORATE_ACTIONS_SQL = """
+MERGE dbo.corporate_actions AS t
+USING #staging AS s
+    ON t.stock_id = s.stock_id AND t.ex_date = s.ex_date
+WHEN MATCHED AND EXISTS (
+        SELECT s.cash_dividend, s.stock_dividend_ratio, s.pay_date
+        EXCEPT
+        SELECT t.cash_dividend, t.stock_dividend_ratio, t.pay_date)
+    THEN UPDATE SET cash_dividend = s.cash_dividend,
+                    stock_dividend_ratio = s.stock_dividend_ratio,
+                    pay_date = s.pay_date
+WHEN NOT MATCHED BY TARGET
+    THEN INSERT (stock_id, ex_date, cash_dividend, stock_dividend_ratio, pay_date)
+         VALUES (s.stock_id, s.ex_date, s.cash_dividend, s.stock_dividend_ratio, s.pay_date);
+"""
+
 class StockRepository:
     """
     爬蟲寫入資料庫的入口, 負責將清理好的資料寫進 SQL Server, 也記錄批次狀態
@@ -131,6 +160,19 @@ class StockRepository:
     def upsert_valuations(self, rows: list[dict]) -> int:
         return self._merge_via_staging(
             DailyValuations.TABLE, DailyValuations.UPSERT_COLUMNS, rows, MERGE_VALUATIONS_SQL
+        )
+
+    def upsert_calendar(self, rows: list[dict]) -> int:
+        return self._merge_via_staging(
+            TradingCalendar.TABLE, TradingCalendar.UPSERT_COLUMNS, rows, MERGE_CALENDAR_SQL
+        )
+
+    def upsert_corporate_actions(self, rows: list[dict]) -> int:
+        return self._merge_via_staging(
+            CorporateActions.TABLE,
+            CorporateActions.UPSERT_COLUMNS,
+            rows,
+            MERGE_CORPORATE_ACTIONS_SQL,
         )
 
     def mark_crawl_status(self, dataset: str, trade_date: date, status: str) -> None:

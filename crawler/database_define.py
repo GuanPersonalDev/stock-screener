@@ -5,6 +5,8 @@ class Table:
     STOCKS = "dbo.stocks"
     DAILY_PRICES = "dbo.daily_prices"
     DAILY_VALUATIONS = "dbo.daily_valuations"
+    TRADING_CALENDAR = "dbo.trading_calendar"
+    CORPORATE_ACTIONS = "dbo.corporate_actions"
     CRAWL_STATUS = "dbo.crawl_status"
     BACKFILL_REQUESTS = "dbo.backfill_requests"
     ETL_LOG = "dbo.etl_log"
@@ -29,6 +31,14 @@ class Col:
     PRICE_TO_EARNINGS_RATIO = "price_to_earnings_ratio"
     DIVIDEND_YIELD = "dividend_yield"
     PRICE_TO_BOOK_RATIO = "price_to_book_ratio"
+
+    CAL_DATE = "cal_date"
+    IS_TRADING_DAY = "is_trading_day"
+
+    EX_DATE = "ex_date"
+    CASH_DIVIDEND = "cash_dividend"
+    STOCK_DIVIDEND_RATIO = "stock_dividend_ratio"
+    PAY_DATE = "pay_date"
 
     DATASET = "dataset"
     STATUS = "status"
@@ -76,6 +86,25 @@ class DailyValuations:
         Col.PRICE_TO_EARNINGS_RATIO,
         Col.DIVIDEND_YIELD,
         Col.PRICE_TO_BOOK_RATIO,
+    ]
+
+
+class TradingCalendar:
+    TABLE = Table.TRADING_CALENDAR
+    UPSERT_COLUMNS = [
+        Col.CAL_DATE,
+        Col.IS_TRADING_DAY,
+    ]
+
+
+class CorporateActions:
+    TABLE = Table.CORPORATE_ACTIONS
+    UPSERT_COLUMNS = [
+        Col.STOCK_ID,
+        Col.EX_DATE,
+        Col.CASH_DIVIDEND,
+        Col.STOCK_DIVIDEND_RATIO,
+        Col.PAY_DATE,
     ]
 
 

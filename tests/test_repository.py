@@ -15,11 +15,23 @@ TEST_DATASET = "test_dataset"
 TEST_STOCK_IDS = ("ZZTEST1", "ZZTEST2")
 
 
+TEST_CAL_DATES = (date(1999, 1, 4), date(1999, 1, 5), date(1999, 1, 6))
+
+
 def _purge(conn) -> None:
     placeholders = ", ".join(["%s"] * len(TEST_STOCK_IDS))
+    cal_placeholders = ", ".join(["%s"] * len(TEST_CAL_DATES))
     with conn.cursor() as cur:
         cur.execute(f"DELETE FROM dbo.daily_prices WHERE stock_id IN ({placeholders})", TEST_STOCK_IDS)
         cur.execute(f"DELETE FROM dbo.daily_valuations WHERE stock_id IN ({placeholders})", TEST_STOCK_IDS)
+        cur.execute(
+            f"DELETE FROM dbo.corporate_actions WHERE stock_id IN ({placeholders})",
+            TEST_STOCK_IDS,
+        )
+        cur.execute(
+            f"DELETE FROM dbo.trading_calendar WHERE cal_date IN ({cal_placeholders})",
+            TEST_CAL_DATES,
+        )
         cur.execute("DELETE FROM dbo.crawl_status WHERE dataset = %s", (TEST_DATASET,))
         cur.execute("DELETE FROM dbo.etl_log WHERE trade_date = %s", (TEST_DATE,))
         cur.execute(f"DELETE FROM dbo.stocks WHERE stock_id IN ({placeholders})", TEST_STOCK_IDS)
@@ -202,3 +214,86 @@ class TestStockRepository:
         assert repo.upsert_stocks([]) == 0
         assert repo.upsert_daily_prices([]) == 0
         assert repo.upsert_valuations([]) == 0
+        assert repo.upsert_calendar([]) == 0
+        assert repo.upsert_corporate_actions([]) == 0
+
+    def test_upsert_calendar_idempotent_and_updates_flag(self, repo, query):
+        rows = [
+            {"cal_date": date(1999, 1, 4), "is_trading_day": True},
+            {"cal_date": date(1999, 1, 5), "is_trading_day": False},
+            {"cal_date": date(1999, 1, 6), "is_trading_day": True},
+        ]
+        with repo.transaction():
+            first = repo.upsert_calendar(rows)
+        with repo.transaction():
+            second = repo.upsert_calendar(rows)
+
+        rows[1]["is_trading_day"] = True
+        with repo.transaction():
+            third = repo.upsert_calendar(rows)
+
+        flags = query(
+            "SELECT cal_date, is_trading_day FROM dbo.trading_calendar "
+            "WHERE cal_date BETWEEN %s AND %s ORDER BY cal_date",
+            (date(1999, 1, 4), date(1999, 1, 6)),
+        )
+        assert first == 3
+        assert second == 0
+        assert third == 1
+        assert flags == [
+            (date(1999, 1, 4), True),
+            (date(1999, 1, 5), True),
+            (date(1999, 1, 6), True),
+        ]
+
+        # 能查出「下兩個交易日」
+        next_two = query(
+            """
+            SELECT TOP 2 cal_date
+            FROM dbo.trading_calendar
+            WHERE cal_date > %s AND is_trading_day = 1
+            ORDER BY cal_date
+            """,
+            (date(1999, 1, 4),),
+        )
+        assert next_two == [(date(1999, 1, 5),), (date(1999, 1, 6),)]
+
+    def test_upsert_corporate_actions_idempotent(self, repo, query, seeded_stocks):
+        rows = [
+            {
+                "stock_id": "ZZTEST1",
+                "ex_date": date(1999, 1, 4),
+                "cash_dividend": Decimal("1.5"),
+                "stock_dividend_ratio": None,
+                "pay_date": None,
+            },
+            {
+                "stock_id": "ZZTEST2",
+                "ex_date": date(1999, 1, 4),
+                "cash_dividend": Decimal("0.5"),
+                "stock_dividend_ratio": Decimal("0.02"),
+                "pay_date": None,
+            },
+        ]
+        with repo.transaction():
+            first = repo.upsert_corporate_actions(rows)
+        with repo.transaction():
+            second = repo.upsert_corporate_actions(rows)
+
+        rows[0]["cash_dividend"] = Decimal("2.0")
+        with repo.transaction():
+            third = repo.upsert_corporate_actions(rows)
+
+        cash = query(
+            "SELECT cash_dividend FROM dbo.corporate_actions "
+            "WHERE stock_id = %s AND ex_date = %s",
+            ("ZZTEST1", date(1999, 1, 4)),
+        )[0][0]
+        count = query(
+            "SELECT COUNT(*) FROM dbo.corporate_actions WHERE stock_id LIKE 'ZZTEST%'"
+        )[0][0]
+        assert first == 2
+        assert second == 0
+        assert third == 1
+        assert cash == Decimal("2.0")
+        assert count == 2
