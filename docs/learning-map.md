@@ -260,8 +260,8 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 **實作**：新編號的 DDL——`account`、`watchlist`、`orders`、`trades`、`cash_ledger`、`positions`、`nav_snapshots`、`trading_calendar`、`tax_rates`、`corporate_actions`，並在 `stocks` 補上證券類別
 
 **驗收**
-- [ ] 能說出每個分錄類型（技術文件 §2.2）對應的業務事件
-- [ ] 委託狀態只能是規定的值（`CHECK`）
+- [x] 能說出每個分錄類型（技術文件 §2.2）對應的業務事件（見 `notes/day12.md`）
+- [x] 委託狀態只能是規定的值（`CHECK`；`tests/test_accounting_ddl.py`）
 
 ### Day 13｜休市日與除權息爬取 — #14
 
