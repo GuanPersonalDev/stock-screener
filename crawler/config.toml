@@ -5,3 +5,11 @@ params = { type = "ALLBUT0999", response = "json" }
 [datasets.daily_valuations]
 url = "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d"
 params = { selectType = "ALL", response = "json" }
+
+[datasets.holidays]
+url = "https://www.twse.com.tw/rwd/zh/holidaySchedule/holidaySchedule"
+params = { response = "json" }
+
+[datasets.corporate_actions]
+url = "https://www.twse.com.tw/rwd/zh/exRight/TWT48U"
+params = { response = "json" }

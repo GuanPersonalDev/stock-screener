@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 from crawler.cleaners import classify_security_type
 from crawler.database_define import (
     Col,
+    CorporateActions,
     CrawlStatus,
     EtlStatus,
     Market,
@@ -19,6 +20,9 @@ from crawler.repository import StockRepository
 from crawler.twse_client import TwseClient
 
 DATASETS = ("daily_quotes", "daily_valuations")
+# 除權息預告表涵蓋近期與即將發生的事件；每日批次抓前後各約一季
+CA_LOOKBACK_DAYS = 90
+CA_LOOKAHEAD_DAYS = 90
 
 
 def run(
@@ -42,11 +46,18 @@ def _run(trade_date: date, *, client: TwseClient, repo: StockRepository) -> None
     # HTTP 放在交易外；寫入才進 transaction
     quotes = client.fetch_daily_quotes(trade_date)
     valuations = client.fetch_daily_valuations(trade_date)
+    calendar_rows = client.fetch_holidays(trade_date.year)
+    ca_rows = client.fetch_corporate_actions(
+        trade_date - timedelta(days=CA_LOOKBACK_DAYS),
+        trade_date + timedelta(days=CA_LOOKAHEAD_DAYS),
+    )
 
     if not quotes and not valuations:
         with repo.transaction():
             for dataset in DATASETS:
                 repo.mark_crawl_status(dataset, trade_date, CrawlStatus.NO_DATA)
+            repo.upsert_calendar(calendar_rows)
+            _upsert_corporate_actions(repo, ca_rows)
             repo.write_etl_log(trade_date, EtlStatus.SKIPPED, 0, None)
         return
 
@@ -64,6 +75,8 @@ def _run(trade_date: date, *, client: TwseClient, repo: StockRepository) -> None
             repo.upsert_stocks(stock_rows)
             price_count = repo.upsert_daily_prices(quotes)
             valuation_count = repo.upsert_valuations(valuations)
+            repo.upsert_calendar(calendar_rows)
+            _upsert_corporate_actions(repo, ca_rows)
             repo.mark_crawl_status(
                 "daily_quotes",
                 trade_date,
@@ -87,6 +100,27 @@ def _run(trade_date: date, *, client: TwseClient, repo: StockRepository) -> None
                 repo.mark_crawl_status(dataset, trade_date, CrawlStatus.FAILED)
             repo.write_etl_log(trade_date, EtlStatus.FAILED, 0, str(exc))
         raise
+
+
+def _upsert_corporate_actions(repo: StockRepository, ca_rows: list[dict]) -> int:
+    """先寫入股票 stub（滿足 FK），再 MERGE 除權息列。"""
+    if not ca_rows:
+        return 0
+    stock_rows = [
+        {
+            Col.STOCK_ID: row[Col.STOCK_ID],
+            Col.STOCK_NAME: row[Col.STOCK_NAME],
+            Col.MARKET: Market.TWSE,
+            Col.SECURITY_TYPE: classify_security_type(row[Col.STOCK_ID]),
+        }
+        for row in ca_rows
+    ]
+    repo.upsert_stocks(stock_rows)
+    action_rows = [
+        {col: row[col] for col in CorporateActions.UPSERT_COLUMNS}
+        for row in ca_rows
+    ]
+    return repo.upsert_corporate_actions(action_rows)
 
 
 def main(argv: list[str] | None = None) -> int:

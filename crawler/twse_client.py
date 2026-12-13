@@ -1,7 +1,8 @@
-from datetime import date
+from calendar import monthrange
+from datetime import date, timedelta
 from decimal import Decimal
 
-from crawler.cleaners import parse_number
+from crawler.cleaners import parse_ex_date_from_detail, parse_number
 from crawler.crawler_config import CrawlerConfig
 from crawler.database_define import Col
 from crawler.http_fetcher import HttpFetcher
@@ -70,6 +71,78 @@ class TwseClient:
             }
             for row in payload["data"]
         ]
+
+    def fetch_holidays(self, year: int) -> list[dict]:
+        """取得指定年度完整交易日曆（含週末與休市日）。"""
+        cache_date = date(year, 1, 1)
+        payload = self._fetcher.read_cache("holidays", cache_date)
+        if payload is None:
+            params = {**self._config.params("holidays"), "date": str(year)}
+            payload = self._fetcher.get_json(self._config.url("holidays"), params)
+            if str(payload.get("stat", "")).upper() != "OK":
+                return []
+            self._fetcher.write_cache("holidays", cache_date, payload)
+
+        closed_dates = {
+            date.fromisoformat(row[0])
+            for row in payload.get("data", [])
+            if "交易日" not in row[1]
+        }
+
+        rows: list[dict] = []
+        day = date(year, 1, 1)
+        last = date(year, 12, monthrange(year, 12)[1])
+        while day <= last:
+            is_trading = day.weekday() < 5 and day not in closed_dates
+            rows.append({Col.CAL_DATE: day, Col.IS_TRADING_DAY: is_trading})
+            day += timedelta(days=1)
+        return rows
+
+    def fetch_corporate_actions(self, start: date, end: date) -> list[dict]:
+        """取得區間內的除權息資料；TWT48U 無發放日，pay_date 固定為 None。"""
+        cache_date = end
+        payload = self._fetcher.read_cache("corporate_actions", cache_date)
+        if payload is None:
+            params = self._config.params("corporate_actions")
+            payload = self._fetcher.get_json(self._config.url("corporate_actions"), params)
+            if str(payload.get("stat", "")).upper() != "OK":
+                return []
+            self._fetcher.write_cache("corporate_actions", cache_date, payload)
+
+        col = {name: i for i, name in enumerate(payload["fields"])}
+        rows: list[dict] = []
+        for row in payload.get("data", []):
+            detail = row[col["詳細資料"]].strip()
+            if "," not in detail:
+                continue
+            ex_date = parse_ex_date_from_detail(detail)
+            if ex_date < start or ex_date > end:
+                continue
+
+            cash_raw = row[col["現金股利"]]
+            if "<" in cash_raw:
+                cash_dividend = None
+            else:
+                cash_dividend = parse_number(cash_raw)
+
+            stock_ratio = parse_number(row[col["無償配股率"]])
+            if stock_ratio == 0:
+                stock_ratio = None
+
+            if cash_dividend is None and stock_ratio is None:
+                continue
+
+            rows.append(
+                {
+                    Col.STOCK_ID: row[col["股票代號"]].strip(),
+                    Col.STOCK_NAME: row[col["名稱"]].strip(),
+                    Col.EX_DATE: ex_date,
+                    Col.CASH_DIVIDEND: cash_dividend,
+                    Col.STOCK_DIVIDEND_RATIO: stock_ratio,
+                    Col.PAY_DATE: None,
+                }
+            )
+        return rows
 
 
 def _to_int(value: Decimal | None) -> int | None:
