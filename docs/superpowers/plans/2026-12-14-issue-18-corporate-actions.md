@@ -66,4 +66,4 @@ Run: `pytest tests/test_usp_process_corporate_actions.py -v`
 ## Task 3: Notes + learning map + PR
 
 - [x] **Step 5: Write `notes/day17.md`; tick Day 17 in `docs/learning-map.md`**
-- [ ] **Step 6: Commit, push, open PR closing #18**
+- [x] **Step 6: Commit, push, open PR closing #18** — https://github.com/GuanPersonalDev/stock-screener/pull/37
