@@ -65,4 +65,4 @@
 
 - [x] `uv run pytest tests/test_app_db.py tests/test_app_pages.py -q`
 - [x] Smoke Streamlit agent API on Home + new pages if DB up
-- [ ] Branch, push, `gh pr create` closing #21
+- [x] Branch, push, `gh pr create` closing #21
