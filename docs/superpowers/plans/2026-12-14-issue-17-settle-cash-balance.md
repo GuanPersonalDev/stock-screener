@@ -78,4 +78,4 @@ Run: `pytest tests/test_usp_settle.py -v`
 ## Task 4: Notes + learning map + PR
 
 - [x] **Step 7: Write `notes/day16.md`; tick Day 16 in `docs/learning-map.md`**
-- [ ] **Step 8: Commit, push, open PR closing #17**
+- [x] **Step 8: Commit, push, open PR closing #17** — https://github.com/GuanPersonalDev/stock-screener/pull/36
