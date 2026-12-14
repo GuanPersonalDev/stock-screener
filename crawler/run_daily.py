@@ -1,7 +1,4 @@
-"""每日批次：抓 TWSE 資料 → 寫入 → 記 crawl_status 與 etl_log。
-
-帳務預存程序（成交、交割等）到 M3 再接上。
-"""
+"""每日批次：抓 TWSE 資料 → 寫入 → M3 帳務預存程序 → 記 crawl_status 與 etl_log。"""
 from __future__ import annotations
 
 import argparse
@@ -31,7 +28,7 @@ def run(
     client: TwseClient | None = None,
     repo: StockRepository | None = None,
 ) -> None:
-    """抓並寫入當日市場資料；非交易日記 SKIPPED，不執行成交。"""
+    """依序：抓並寫入當日資料、結算、除權息、成交、淨值快照、（月初）手續費月退、寫 etl_log。"""
     client = client or TwseClient()
     owns_repo = repo is None
     repo = repo or StockRepository.from_env()
@@ -87,12 +84,13 @@ def _run(trade_date: date, *, client: TwseClient, repo: StockRepository) -> None
                 trade_date,
                 CrawlStatus.SUCCESS if valuations else CrawlStatus.NO_DATA,
             )
-            repo.write_etl_log(
-                trade_date,
-                EtlStatus.SUCCESS,
-                price_count + valuation_count,
-                None,
-            )
+            load_count = price_count + valuation_count
+
+        # 市場資料已提交後再跑帳務 SP（各自有交易）；成功才寫 etl_log
+        repo.run_daily_procedures(trade_date)
+
+        with repo.transaction():
+            repo.write_etl_log(trade_date, EtlStatus.SUCCESS, load_count, None)
     except Exception as exc:
         # 失敗紀錄必須另開交易，否則會跟著 rollback 一起被撤回
         with repo.transaction():
