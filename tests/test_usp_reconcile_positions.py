@@ -187,3 +187,63 @@ def test_corrupt_shares_detected(conn):
     assert ours[0][2] == 2000  # pos_shares
     assert ours[0][3] == 1000  # rebuild_shares
     assert ours[0][8] == "value_mismatch"
+
+
+def test_position_without_trades_only_in_positions(conn):
+    account_id = _seed_matched(conn)
+    orphan = "ZZC20O"
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.stocks
+                (stock_id, stock_name, industry, market, security_type, listing_status)
+            VALUES (%s, N'幽靈持倉', N'測試', 'TWSE', 'STOCK', 'LISTED')
+            """,
+            (orphan,),
+        )
+        cur.execute(
+            """
+            INSERT INTO dbo.positions (
+                account_id, stock_id, shares, total_cost, avg_cost, cumulative_dividend
+            ) VALUES (%s, %s, 1000, 50000, 50, 0)
+            """,
+            (account_id, orphan),
+        )
+    conn.commit()
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("EXEC dbo.usp_reconcile_positions")
+            rows = cur.fetchall()
+        ours = [r for r in rows if r[0] == account_id and r[1] == orphan]
+        assert len(ours) == 1
+        assert ours[0][8] == "only_in_positions"
+        assert ours[0][3] is None  # rebuild_shares
+    finally:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM dbo.positions WHERE account_id = %s AND stock_id = %s",
+                (account_id, orphan),
+            )
+            cur.execute("DELETE FROM dbo.stocks WHERE stock_id = %s", (orphan,))
+        conn.commit()
+
+
+def test_trades_without_position_only_in_rebuild(conn):
+    account_id = _seed_matched(conn)
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM dbo.positions WHERE account_id = %s AND stock_id = %s",
+            (account_id, STOCK),
+        )
+    conn.commit()
+
+    with conn.cursor() as cur:
+        cur.execute("EXEC dbo.usp_reconcile_positions")
+        rows = cur.fetchall()
+
+    ours = [r for r in rows if r[0] == account_id and r[1] == STOCK]
+    assert len(ours) == 1
+    assert ours[0][8] == "only_in_rebuild"
+    assert ours[0][2] is None  # pos_shares
+    assert ours[0][3] == 1000

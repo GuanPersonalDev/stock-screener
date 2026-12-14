@@ -20,7 +20,7 @@
 
 - **未實現損益** = 市值 − 預估賣出手續費 − 預估證交稅 − 總成本（§2.5）
 - **手續費／稅估計**：與成交相同，`FLOOR` + `min_fee`；稅率查 `tax_rates`
-- **已實現**：遞迴 CTE 依同帳戶同股票 `trade_id` 走均價；賣出成本 = 賣出前均價 × 股數
+- **已實現**：遞迴 CTE 依同帳戶同股票 `trade_id` 走均價；賣出成本 = 賣出前均價 × 股數。VIEW 受預設 `MAXRECURSION 100` 限制（無法在 VIEW 內加 hint）；單檔超過 100 筆成交需改 TVF／查詢端加 `OPTION`
 - **對帳**：rebuild 只吃 `trades`。股票股利改 `positions.shares` 但不寫 trade，會被當成差異——刻意依 Issue 規格；除權息後若要对齊需另擴充
 
 ## 一輪帳務自測（下單 → 成交 → 交割 → 持倉）
@@ -46,4 +46,4 @@ EXEC dbo.usp_reconcile_positions;  -- 應出現 value_mismatch
 - [x] 手動改壞 `positions.shares`，`usp_reconcile_positions` 抓出差異
 - [x] `vw_portfolio` 未實現損益與手算一致
 - [x] `vw_realized_pnl` 一筆賣出與手算一致
-- [ ] tag `v0.3`（PR merge 後打上）
+- [x] tag `v0.3`（annotated，指向本 Issue 功能 commit）
