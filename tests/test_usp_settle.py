@@ -219,6 +219,55 @@ def _insert_filled_buy(
     return trade_id
 
 
+def _insert_filled_sell(
+    conn,
+    account_id: int,
+    *,
+    trade_date: date,
+    settle_date: date,
+    receivable: Decimal = PAYABLE,
+) -> int:
+    """Insert FILLED sell order + trade + SELL_RECEIVABLE; return trade_id."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO dbo.orders (
+                account_id, stock_id, side, lots, status,
+                placed_on, valid_for_date
+            ) VALUES (%s, %s, N'SELL', 1, N'FILLED', %s, %s)
+            """,
+            (account_id, STOCK_A, trade_date, trade_date),
+        )
+        cur.execute("SELECT SCOPE_IDENTITY()")
+        order_id = int(cur.fetchone()[0])
+        cur.execute(
+            """
+            INSERT INTO dbo.trades (
+                order_id, account_id, stock_id, side, trade_date,
+                shares, price, proceeds, commission, tax
+            ) VALUES (
+                %s, %s, %s, N'SELL', %s, 1000, 100.00, 100000.00, 142.00, 300.00
+            )
+            """,
+            (order_id, account_id, STOCK_A, trade_date),
+        )
+        cur.execute("SELECT SCOPE_IDENTITY()")
+        trade_id = int(cur.fetchone()[0])
+        cur.execute(
+            """
+            INSERT INTO dbo.cash_ledger (
+                account_id, entry_type, amount, entry_date, settle_date,
+                related_order_id, related_trade_id, memo
+            ) VALUES (
+                %s, N'SELL_RECEIVABLE', %s, %s, %s, %s, %s, N'賣出應收'
+            )
+            """,
+            (account_id, receivable, trade_date, settle_date, order_id, trade_id),
+        )
+    conn.commit()
+    return trade_id
+
+
 def _settlement_count(conn, trade_id: int) -> int:
     with conn.cursor() as cur:
         cur.execute(
@@ -341,6 +390,43 @@ def test_settle_skips_holidays_via_settle_date(conn):
         cur.execute("EXEC dbo.usp_settle @date = %s", (TUE,))
     conn.commit()
     assert _settlement_count(conn, trade_id) == 1
+
+
+def test_settle_posts_positive_settlement_for_sell_receivable(conn):
+    """賣出應收交割後，SETTLEMENT 金額為正（現金流入）。"""
+    account_id = _seed_account(conn)
+    receivable = Decimal("99558.00")  # 100000 proceeds - 142 fee - 300 tax
+    trade_id = _insert_filled_sell(
+        conn, account_id, trade_date=FRI, settle_date=TUE, receivable=receivable
+    )
+
+    with conn.cursor() as cur:
+        cur.execute("EXEC dbo.usp_settle @date = %s", (TUE,))
+    conn.commit()
+
+    assert _settlement_count(conn, trade_id) == 1
+    assert _settlement_amount(conn, trade_id) == receivable
+
+
+def test_settle_handles_mixed_buy_and_sell_same_date(conn):
+    """同一交割日的買應付與賣應收各自入帳一筆，符號相反。"""
+    account_id = _seed_account(conn)
+    receivable = Decimal("99558.00")
+    buy_trade = _insert_filled_buy(
+        conn, account_id, trade_date=FRI, settle_date=TUE, payable=PAYABLE
+    )
+    sell_trade = _insert_filled_sell(
+        conn, account_id, trade_date=FRI, settle_date=TUE, receivable=receivable
+    )
+
+    with conn.cursor() as cur:
+        cur.execute("EXEC dbo.usp_settle @date = %s", (TUE,))
+    conn.commit()
+
+    assert _settlement_count(conn, buy_trade) == 1
+    assert _settlement_count(conn, sell_trade) == 1
+    assert _settlement_amount(conn, buy_trade) == -PAYABLE
+    assert _settlement_amount(conn, sell_trade) == receivable
 
 
 def test_vw_cash_balance_available_formula(conn):
