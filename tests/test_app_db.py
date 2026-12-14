@@ -77,10 +77,52 @@ def test_execute_procedure_builds_exec_and_returns_dataframe():
     assert params == (15, 4, None, None)
 
 
-def test_public_api_only_query_and_execute_procedure():
+def test_public_api_is_query_execute_procedure_and_execute():
     from app import db
 
-    assert set(db.__all__) == {"query", "execute_procedure"}
+    assert set(db.__all__) == {"query", "execute_procedure", "execute"}
+
+
+def test_execute_procedure_commits():
+    """pymssql 預設非 autocommit；寫入型 SP 需 conn.commit 才會持久化。"""
+    from app import db
+
+    cursor = MagicMock()
+    cursor.description = (("ok",),)
+    cursor.fetchall.return_value = [(1,)]
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cursor
+    conn.cursor.return_value.__exit__.return_value = False
+
+    with patch.object(db, "_connect", return_value=conn):
+        db.execute_procedure("usp_place_order", {"stock_id": "2330", "side": "BUY", "lots": 1})
+
+    conn.commit.assert_called_once()
+    conn.close.assert_called_once()
+
+
+def test_execute_runs_sql_commits_and_returns_rowcount():
+    from app import db
+
+    cursor = MagicMock()
+    cursor.rowcount = 1
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cursor
+    conn.cursor.return_value.__exit__.return_value = False
+
+    with patch.object(db, "_connect", return_value=conn):
+        n = db.execute(
+            "INSERT INTO dbo.backfill_requests "
+            "(start_date, end_date, status) VALUES (%s, %s, %s)",
+            ("2026-01-01", "2026-01-07", "PENDING"),
+        )
+
+    assert n == 1
+    args, _kwargs = cursor.execute.call_args
+    assert "INSERT INTO dbo.backfill_requests" in args[0]
+    assert args[1] == ("2026-01-01", "2026-01-07", "PENDING")
+    conn.commit.assert_called_once()
+    conn.close.assert_called_once()
 
 
 def test_query_empty_result_has_columns():
