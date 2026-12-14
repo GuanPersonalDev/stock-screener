@@ -342,7 +342,7 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 **M3 收尾**：模擬一輪「下單 → 成交 → 交割 → 持倉」並截圖，README 寫明刻意簡化的地方（不允許當沖、只交易整張、委託只在下一交易日有效、用圈存模擬、單一帳戶），打 tag `v0.3`。
 
 **驗收**
-- [ ] 手動改壞一筆 `positions`，對帳能抓出來
+- [x] 手動改壞一筆 `positions`，對帳能抓出來（見 `notes/day19.md`、`tests/test_usp_reconcile_positions.py`）
 
 ---
 
@@ -398,6 +398,6 @@ Claude 負責的面板 Issue 與你的進度並行，不占你的天數：
 | 16 | #17 | 2026-12-14 | usp_settle／vw_cash_balance：T+2 交割與可用額度 |
 | 17 | #18 | 2026-12-14 | usp_process_corporate_actions：除權息／二代健保 |
 | 18 | #19 | 2026-12-14 | 月退／淨值快照；run_daily 接 M3 SP |
-| 19 | #20 | | |
+| 19 | #20 | 2026-12-14 | M3 → v0.3；portfolio／realized／reconcile |
 | 20 | #22 | | |
 | 21 | #24 | | |

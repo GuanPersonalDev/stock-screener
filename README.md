@@ -6,6 +6,7 @@
 
 > **M1（v0.1）**：資料表、爬蟲、每日批次／補抓、資料品質檢查已完成。  
 > **M2（v0.2）**：視窗函數、選股 VIEW／預存程序、索引調校、Streamlit 選股／個股頁已完成。  
+> **M3（v0.3）**：模擬交易帳務（下單／成交／T+2／除權息／月退／淨值）、持倉與損益 VIEW、對帳 SP 已完成；首次設定／下單／持倉頁見 Issue #21。  
 > 學習計畫見 [docs/learning-map.md](docs/learning-map.md)。
 
 ## 架構
@@ -136,6 +137,30 @@ PK 是 `(stock_id, trade_date)`，純日期條件本來只能掃叢集；加上�
 1. 側欄開啟 **選股**，可選本益比上限、殖利率下限、站上 MA20、平均量
 2. 呼叫 `usp_screen_stocks`（`OPTION (RECOMPILE)` 避免 parameter sniffing）
 3. **個股**頁讀 `vw_stock_ohlc` 畫 K 線與 MA5／MA20
+
+## M3 模擬交易與持倉（v0.3）
+
+帳務預存程序與 VIEW（Issue #13–#20）：下單圈存、隔日開盤成交、T+2 交割、除權息、手續費月退、淨值快照、持倉／已實現損益、對帳。
+
+| 物件 | 用途 |
+|---|---|
+| `usp_place_order` / `usp_cancel_order` | 整張委託、買單圈存、取消釋放 |
+| `usp_fill_pending_orders` | 開盤價逐筆成交、手續費／稅、更新 positions |
+| `usp_settle` / `vw_cash_balance` | T+2 交割與可用額度 |
+| `usp_process_corporate_actions` | 現金／股票股利、二代健保 |
+| `usp_monthly_fee_rebate` / `usp_take_nav_snapshot` | 月退、淨值 |
+| `vw_portfolio` / `vw_realized_pnl` | 未實現／已實現損益 |
+| `usp_reconcile_positions` | 以 trades 重算均價，回報與 positions 差異 |
+
+細節：[notes/day19.md](notes/day19.md)、[docs/stock-screener-tech-design.md](docs/stock-screener-tech-design.md) §2.5。
+
+### 刻意簡化
+
+- 不允許當沖（同日買賣同一檔）。
+- 只交易整張，不支援零股。
+- 委託只在下一交易日有效。
+- 用圈存模擬「不會違約交割」的帳戶（實務多用下單額度）。
+- 單一帳戶（面板／回測暫時帳戶另計）。
 
 ## 目錄
 
