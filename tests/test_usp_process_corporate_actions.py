@@ -25,6 +25,7 @@ DDL_FILES = [
     "017_cash_ledger.sql",
     "018_positions.sql",
     "019_nav_snapshots.sql",
+    "020_vw_cash_balance.sql",
 ]
 
 STOCK_A = "ZZT18"
@@ -262,6 +263,22 @@ def _ledger_rows(conn, account_id: int, entry_type: str) -> list[dict]:
     return result
 
 
+def _cash_balance(conn, account_id: int) -> dict:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT settled_balance, receivable, payable, net_reserve, available
+            FROM dbo.vw_cash_balance
+            WHERE account_id = %s
+            """,
+            (account_id,),
+        )
+        row = cur.fetchone()
+        cols = [d[0] for d in cur.description]
+    assert row is not None
+    return {k: Decimal(str(v)) for k, v in zip(cols, row)}
+
+
 @pytest.fixture(scope="module")
 def conn():
     try:
@@ -328,6 +345,50 @@ def test_dividend_nhi_threshold(conn):
     assert nhi_rows[0]["amount"] == -expected_nhi
     pos = _position(conn, account_id)
     assert pos["cumulative_dividend"] == Decimal("25000.00")
+
+
+def test_cash_dividend_exactly_threshold_has_nhi(conn):
+    """邊界：單次現金股利剛好 == 20,000 元仍扣補充保費（>= 閾值）。"""
+    account_id = _seed_account(conn)
+    shares = 10000
+    # 2.0 * 10000 = 20000 == threshold
+    _seed_position(conn, account_id, shares=shares, total_cost=Decimal("500000.00"))
+    _insert_action(
+        conn,
+        ex_date=EX,
+        cash_dividend=Decimal("2.000000"),
+        pay_date=None,
+    )
+
+    _exec_ca(conn, EX)
+
+    cash_rows = _ledger_rows(conn, account_id, "CASH_DIVIDEND")
+    nhi_rows = _ledger_rows(conn, account_id, "NHI_SURCHARGE")
+    assert len(cash_rows) == 1
+    assert cash_rows[0]["amount"] == Decimal("20000.00")
+    assert len(nhi_rows) == 1
+    expected_nhi = (Decimal("20000.00") * NHI_RATE).quantize(Decimal("0.01"))
+    assert nhi_rows[0]["amount"] == -expected_nhi
+
+
+def test_stock_only_dividend_leaves_cash_balance_unchanged(conn):
+    """股票股利不得影響交割餘額或可用現金（RESERVE/RESERVE_RELEASE 淨額為 0）。"""
+    account_id = _seed_account(conn)
+    _seed_position(conn, account_id, shares=1000, total_cost=Decimal("50000.00"))
+    _insert_action(
+        conn,
+        ex_date=EX,
+        stock_dividend_ratio=Decimal("0.10000000"),
+        cash_dividend=None,
+    )
+
+    before = _cash_balance(conn, account_id)
+    _exec_ca(conn, EX)
+    after = _cash_balance(conn, account_id)
+
+    assert after["settled_balance"] == before["settled_balance"]
+    assert after["net_reserve"] == before["net_reserve"] == Decimal("0.00")
+    assert after["available"] == before["available"]
 
 
 def test_cash_dividend_below_threshold_no_nhi(conn):
