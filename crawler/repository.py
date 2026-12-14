@@ -196,3 +196,53 @@ class StockRepository:
                 f"VALUES (%s, %s, %s, %s)",
                 (trade_date, status, rows, error),
             )
+
+    def is_first_trading_day_of_month(self, trade_date: date) -> bool:
+        """當月是否尚無更早的交易日（亦即今日為月初第一個交易日）。"""
+        with self._conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT CASE
+                    WHEN EXISTS (
+                        SELECT 1
+                        FROM dbo.trading_calendar
+                        WHERE cal_date < %s
+                          AND cal_date >= DATEFROMPARTS(YEAR(%s), MONTH(%s), 1)
+                          AND is_trading_day = 1
+                    ) THEN 0
+                    ELSE 1
+                END
+                """,
+                (trade_date, trade_date, trade_date),
+            )
+            return bool(cur.fetchone()[0])
+
+    def run_daily_procedures(self, trade_date: date) -> None:
+        """依技術文件 §4.1：settle → 除權息 → 成交 → 淨值 →（月初）月退。"""
+        rebate_month: date | None = None
+        if self.is_first_trading_day_of_month(trade_date):
+            if trade_date.month == 1:
+                rebate_month = date(trade_date.year - 1, 12, 1)
+            else:
+                rebate_month = date(trade_date.year, trade_date.month - 1, 1)
+
+        with self._conn.cursor() as cur:
+            cur.execute("EXEC dbo.usp_settle @date = %s", (trade_date,))
+            cur.execute(
+                "EXEC dbo.usp_process_corporate_actions @date = %s",
+                (trade_date,),
+            )
+            cur.execute(
+                "EXEC dbo.usp_fill_pending_orders @trade_date = %s",
+                (trade_date,),
+            )
+            cur.execute(
+                "EXEC dbo.usp_take_nav_snapshot @trade_date = %s",
+                (trade_date,),
+            )
+            if rebate_month is not None:
+                cur.execute(
+                    "EXEC dbo.usp_monthly_fee_rebate @month = %s",
+                    (rebate_month,),
+                )
+        self._conn.commit()

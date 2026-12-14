@@ -83,6 +83,7 @@ def test_run_daily_skips_non_trading_day():
     repo.mark_crawl_status.assert_any_call("daily_quotes", HOLIDAY, CrawlStatus.NO_DATA)
     repo.mark_crawl_status.assert_any_call("daily_valuations", HOLIDAY, CrawlStatus.NO_DATA)
     repo.write_etl_log.assert_called_once_with(HOLIDAY, EtlStatus.SKIPPED, 0, None)
+    repo.run_daily_procedures.assert_not_called()
 
 
 def test_run_daily_writes_quotes_and_valuations_in_one_transaction():
@@ -110,8 +111,10 @@ def test_run_daily_writes_quotes_and_valuations_in_one_transaction():
     assert Col.STOCK_NAME not in ca_rows[0]
     repo.mark_crawl_status.assert_any_call("daily_quotes", TRADE_DATE, CrawlStatus.SUCCESS)
     repo.mark_crawl_status.assert_any_call("daily_valuations", TRADE_DATE, CrawlStatus.SUCCESS)
+    repo.run_daily_procedures.assert_called_once_with(TRADE_DATE)
     repo.write_etl_log.assert_called_once_with(TRADE_DATE, EtlStatus.SUCCESS, 2, None)
-    assert repo.transaction.call_count == 1
+    # 市場寫入一筆交易 + SUCCESS etl_log 一筆
+    assert repo.transaction.call_count == 2
 
 
 def test_run_daily_marks_failed_in_separate_transaction_after_error():
@@ -128,6 +131,7 @@ def test_run_daily_marks_failed_in_separate_transaction_after_error():
 
     # 一次成功路徑交易失敗 rollback；另開一次寫 FAILED
     assert repo.transaction.call_count == 2
+    repo.run_daily_procedures.assert_not_called()
     repo.mark_crawl_status.assert_any_call("daily_quotes", TRADE_DATE, CrawlStatus.FAILED)
     repo.mark_crawl_status.assert_any_call("daily_valuations", TRADE_DATE, CrawlStatus.FAILED)
     repo.write_etl_log.assert_called_with(TRADE_DATE, EtlStatus.FAILED, 0, "db down")
