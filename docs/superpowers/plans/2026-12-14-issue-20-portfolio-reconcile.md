@@ -85,4 +85,4 @@
 ## Task 4: M3 wrap-up + PR
 
 - [x] **Step 10:** `notes/day19.md`; tick Day 19 in learning-map; README M3 + 刻意簡化
-- [ ] **Step 11:** Commit, push, open PR closing #20; note tag `v0.3` after merge (or annotate on merge)
+- [x] **Step 11:** Commit, push, open PR closing #20; annotated tag `v0.3` on feature commit
