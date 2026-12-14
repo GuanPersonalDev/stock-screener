@@ -97,4 +97,4 @@
 ## Task 5: Notes + learning map + PR
 
 - [x] **Step 9: Write `notes/day18.md`; tick Day 18 in `docs/learning-map.md`**
-- [ ] **Step 10: Commit, push, open PR closing #19**
+- [x] **Step 10: Commit, push, open PR closing #19** — https://github.com/GuanPersonalDev/stock-screener/pull/38
