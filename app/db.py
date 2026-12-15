@@ -9,7 +9,7 @@ import pandas as pd
 import pymssql
 from dotenv import load_dotenv
 
-__all__ = ["query", "execute_procedure"]
+__all__ = ["query", "execute_procedure", "execute"]
 
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
 
@@ -47,7 +47,7 @@ def query(sql: str, params: dict | None = None) -> pd.DataFrame:
 
 
 def execute_procedure(name: str, params: dict) -> pd.DataFrame:
-    """呼叫預存程序，回傳其結果集。"""
+    """呼叫預存程序，回傳其結果集。寫入型 SP 會 commit。"""
     if not name.replace("_", "").isalnum():
         raise ValueError(f"非法預存程序名稱: {name!r}")
 
@@ -60,6 +60,24 @@ def execute_procedure(name: str, params: dict) -> pd.DataFrame:
     try:
         with conn.cursor() as cur:
             cur.execute(sql, values)
-            return _to_dataframe(cur)
+            result = _to_dataframe(cur)
+        conn.commit()
+        return result
+    finally:
+        conn.close()
+
+
+def execute(sql: str, params: tuple | list | dict | None = None) -> int:
+    """執行參數化 DML（INSERT／UPDATE／DELETE），commit 後回傳 rowcount。"""
+    conn = _connect()
+    try:
+        with conn.cursor() as cur:
+            if params is None:
+                cur.execute(sql)
+            else:
+                cur.execute(sql, params)
+            rowcount = int(cur.rowcount)
+        conn.commit()
+        return rowcount
     finally:
         conn.close()

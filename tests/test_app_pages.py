@@ -1,9 +1,15 @@
 """面板純函式單元測試（不啟動 Streamlit server）。"""
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pandas as pd
 
+from app.backfill_ui import (
+    BACKFILL_PRESETS,
+    backfill_argv,
+    resolve_backfill_range,
+)
 from app.charts import build_ohlc_figure
 from app.screening_params import build_screen_params
 
@@ -58,3 +64,46 @@ def test_build_ohlc_figure_no_ma_columns_ok():
     fig = build_ohlc_figure(df, title="短歷史")
     assert len(fig.data) == 1
     assert fig.data[0].name == "OHLC"
+
+
+def test_backfill_presets_cover_issue_options():
+    assert set(BACKFILL_PRESETS) == {"1 週", "1 個月", "1 年", "3 年", "自訂起日"}
+
+
+def test_resolve_backfill_range_week_and_custom():
+    today = date(2026, 12, 15)
+    start, end = resolve_backfill_range("1 週", today=today)
+    assert end == today
+    assert start == date(2026, 12, 8)
+
+    start, end = resolve_backfill_range(
+        "自訂起日", today=today, custom_start=date(2025, 1, 1)
+    )
+    assert start == date(2025, 1, 1)
+    assert end == today
+
+
+def test_resolve_backfill_range_rejects_bad_custom():
+    today = date(2026, 12, 15)
+    try:
+        resolve_backfill_range("自訂起日", today=today, custom_start=None)
+    except ValueError as exc:
+        assert "自訂起日" in str(exc)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_backfill_argv_points_at_module():
+    argv = backfill_argv(
+        start=date(2026, 1, 1),
+        end=date(2026, 1, 7),
+        python_exe="/usr/bin/python",
+    )
+    assert argv[:4] == [
+        "/usr/bin/python",
+        "-m",
+        "crawler.run_backfill",
+        "--start",
+    ]
+    assert "2026-01-01" in argv and "2026-01-07" in argv
+    assert Path(argv[0]).name  # non-empty executable
